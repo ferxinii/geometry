@@ -51,8 +51,9 @@ int lp3_D(const s_point tet[4], s_point s, const s_points *seeds,
 
 /* ---- lp3_feasible : feasibility of vertex (a^b^c) against query d -------- */
 /* Returns >0 (strictly inside d), 0 (on d's boundary / degenerate), <0 (outside).
- * For T queries the raw predicate is multiplied by sigma_f[query face] so that
- * the tet interior is the feasible side.
+ * For SSS vs T the raw predicate is multiplied by sigma_f[query face] so that
+ * the tet interior is the feasible side. SSS and TSS vs T return 0 if the tet is
+ * exactly flat. sigma_f must come from lp3_tet_face_orient(tet).
  * weights: NULL-able, index-aligned with seeds->p[]; s_w = weight of s (see
  * lp.h).  When non-NULL every S-involving branch dispatches to its power_*
  * counterpart; the purely combinatorial branches (TTS vs T, TTT vs T) are
@@ -113,23 +114,20 @@ int lp3_feasible(const s_point tet[4], const int sigma_f[4], s_point s,
                                       u.x,u.y,u.z);
         } else {                                     /* TSS vs T (query face d) */
             int g = d.idx;
+            if (sigma_f[g] == 0) return 0;           /* flat tet: always on g's plane */
             int e[2]; lp3_shared_edge(f, g, e);
-            /* T1 (definer) = face f, apex = tet[g];  T2 (query) = face g, apex = tet[f]. */
-            s_point A = tet[e[0]], E = tet[e[1]], C = tet[g], D = tet[f];
-            /* Orientation of the query face T2 must match the predicate's own
-             * n_T2 = (E-A)x(D-A) vertex order, so compute it inline rather than
-             * from the ascending-order sigma_f[] (which can differ by a swap). */
-            int sq = test_orientation((s_point[]){A, E, D}, tet[g]);
-            if (weights) {
-                double wt1 = weights[Sc[0].idx], wt2 = weights[Sc[1].idx];
-                return sq *
-                       power_lp3_feasible_TSS_T(A.x,A.y,A.z, E.x,E.y,E.z, C.x,C.y,C.z, D.x,D.y,D.z,
-                                                s.x,s.y,s.z, t1.x,t1.y,t1.z, t2.x,t2.y,t2.z,
-                                                s_w, wt1, wt2);
-            }
-            return sq *
-                   lp3_feasible_TSS_T(A.x,A.y,A.z, E.x,E.y,E.z, C.x,C.y,C.z, D.x,D.y,D.z,
-                                      s.x,s.y,s.z, t1.x,t1.y,t1.z, t2.x,t2.y,t2.z);
+            /* Face f = (A,E,C), face g contains A,E and has C = tet[g] opposite. In the
+             * plane of f, the vertex is A + alpha (E-A) + beta (C-A), and it is inside g
+             * iff beta > 0. sign(beta) = D_TSS * det_TTS, for either order of A,E. */
+            s_point A = tet[e[0]], E = tet[e[1]], C = tet[g];
+            int D = lp3_D_TSS(A.x,A.y,A.z, E.x,E.y,E.z, C.x,C.y,C.z,
+                              s.x,s.y,s.z, t1.x,t1.y,t1.z, t2.x,t2.y,t2.z);
+            if (weights)
+                return D * power_lp3_det_TTS(A.x,A.y,A.z, E.x,E.y,E.z, s.x,s.y,s.z,
+                                             t1.x,t1.y,t1.z, t2.x,t2.y,t2.z,
+                                             s_w, weights[Sc[0].idx], weights[Sc[1].idx]);
+            return D * lp3_det_TTS(A.x,A.y,A.z, E.x,E.y,E.z, s.x,s.y,s.z,
+                                   t1.x,t1.y,t1.z, t2.x,t2.y,t2.z);
         }
     }
 

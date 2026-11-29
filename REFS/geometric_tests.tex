@@ -1460,6 +1460,22 @@ $
 $
 \end{proof}
 
+\begin{remark}[The three edges are one case]\label{rem:relabel}
+In the (SEED, SEED; TRI) block, the $\mathcal C_{\mathbf T_2}$ row is the
+$\mathcal C_{\mathbf T_1}$ row with the vertices relabelled $(A,B,C)\to(B,C,A)$.
+Indeed, with $p_0=B$, $u=C-B$, $v=A-B$ the seed constraints become
+$a'=b-a$, $b'=-a$, ${c'}^\star=c^\star-2a$, so
+\begin{equation*}
+\begin{aligned}
+    a'_ib'_j-a'_jb'_i &= a_ib_j-a_jb_i, \\
+    a'_i{c'}^\star_j-{c'}^\star_ia'_j &= b_ic^\star_j-c^\star_ib_j+c^\star_ia_j-a_ic^\star_j+2a_ib_j-2b_ia_j.
+\end{aligned}
+\end{equation*}
+Likewise, the $\mathcal C_{\mathbf T_0}$ row is the $\mathcal C_{\mathbf T_1}$ row
+for $(A,B,C)\to(C,A,B)$. The slope determinant is the same in the three rows,
+and the other factor depends only on the edge that is the query.
+\end{remark}
+
 \subsubsection*{Robust Seidel's algorithm (summary)}
 
 Given a triangle $\mathbf T$ and the $n-1$ seed constraints separating a
@@ -1620,7 +1636,9 @@ $(\mathrm T,\mathrm T,\mathcal S;\mathrm T')$
 \hline
 $(\mathrm T,\mathcal S,\mathcal S;\mathcal S')$
     & $\mathrm{sign}(\Delta_{TSS})\cdot\mathrm{sign}(\Gamma_{TSS,S})$ & $4/6$ \\
-$(\mathrm T,\mathcal S,\mathcal S;\mathrm T')$
+$(\mathrm T,\mathcal S,\mathcal S;\mathrm T')$, same tetrahedron
+    & $\mathrm{sign}(\Delta_{TSS})\cdot\mathrm{sign}(g_{1A}g_{2E}-g_{1E}g_{2A})$ & $4/4$ \\
+$(\mathrm T,\mathcal S,\mathcal S;\mathrm T')$, unrelated faces
     & $\mathrm{sign}(\Delta_{TSS})\cdot\mathrm{sign}(\Gamma_{TSS,T})$ & $4/7$ \\
 \hline
 $(\mathcal S,\mathcal S,\mathcal S;\mathcal S')$
@@ -1630,7 +1648,11 @@ $(\mathcal S,\mathcal S,\mathcal S;\mathrm T)$
 \hline
 \end{tabular}
 \end{table}
-Where two degrees are shown they are $\deg\Delta\,/\,\deg\Gamma$. Only
+Where two degrees are shown they are $\deg\Delta\,/\,\deg\Gamma$. In the
+same-tetrahedron row, $AE$ is the edge shared by $\mathrm T$ and $\mathrm T'$,
+$g_{iX}=\|X-s\|^2-\|X-t_i\|^2$, the triangle of $\mathrm T$ is taken in the
+order $(A,E,C)$, so $n_{\mathrm T}=(E-A)\times(C-A)$ in $\Delta_{TSS}$, and
+the tetrahedron must not be flat (the implementation returns $0$ if it is). Only
 \texttt{test\_insphere} and the $\mathrm{orient}_3$-combinatorics of the
 first block are reused from Appendix~\ref{appendix:predicates}; the rest
 are new, reducing to Theorem~\ref{thm:lp-feasible} and
@@ -1683,6 +1705,51 @@ degree $7$. When $A$ can also be chosen on $\mathrm T_2$ (e.g.\ $\mathrm
 T_1,\mathrm T_2$ share a tetrahedron edge and $A$ is taken on it), $w=0$
 and the last term drops.
 
+When $\mathrm T_1,\mathrm T_2$ are two faces of the \emph{same} tetrahedron,
+the degree drops further. Let $\mathrm T_1=(A,E,C)$ and
+$\mathrm T_2=(A,E,D)$, and take oblique coordinates on the plane of
+$\mathrm T_1$ with $p_0=A$, $u=E-A$, $v=C-A$. By Lemma~\ref{lem:restrict},
+the interior side of $\mathrm T_2$ restricts to the planar constraint
+$\beta\ge0$: its boundary contains the line $AE$ ($\beta=0$), and $C$
+($\beta=1$) is the vertex opposite $\mathrm T_2$, hence strictly inside. This needs
+$C\notin\mathrm{aff}(\mathrm T_2)$, i.e.\ a tetrahedron that is not flat. By
+Corollary~\ref{cor:planar-bisector} the two bisectors restrict to
+$a_i\alpha+b_i\beta\le\tfrac12c_i$, with $a_i=(t_i-s)\cdot u$,
+$b_i=(t_i-s)\cdot v$. Their common point has
+\begin{equation*}
+    \beta = \frac{K}{2\,\Delta_{TSS}}, \qquad K = a_1c_2-a_2c_1,
+    \qquad \Delta_{TSS} = a_1b_2-a_2b_1
+\end{equation*}
+(the last equality is the identity $(x\times y)\cdot(u\times
+v)=(x\cdot u)(y\cdot v)-(x\cdot v)(y\cdot u)$), so $\mathrm{feasible}=\mathrm{sign}(\beta)
+=\mathrm{sign}(\Delta_{TSS})\cdot\mathrm{sign}(K)$. Finally, $g_{iA}=-c_i$ and
+$g_{iE}=2a_i-c_i$ give
+\begin{equation*}
+    g_{1A}g_{2E}-g_{1E}g_{2A} = 2K,
+\end{equation*}
+degree $4$: up to sign, the same determinant that orders the two crossings
+on the edge $AE$ (Lemma~\ref{prop:tts-order}). Both factors change sign when
+$s\!\to\!t_1$ and $s\!\to\!t_2$, or $A$ and $E$, are exchanged, so the order
+does not matter. Weights only change the offsets $c_i$, hence the same formula holds
+with $g_{iX}=\pi(X,\hat s)-\pi(X,\hat t_i)$.
+
+\begin{remark}[Relation with $\Gamma_{TSS,T}$, and flat tetrahedra]\label{rem:tss-same-tet}
+Let $V=\det[E{-}A;C{-}A;D{-}A]$. Then $n_{T_1}\times n_{T_2}=V\,(E-A)$, so
+for two faces that share $AE$
+\begin{equation*}
+    \Gamma_{TSS,T} = -c_1\det[t_2{-}s;n_{T_1};n_{T_2}] + c_2\det[t_1{-}s;n_{T_1};n_{T_2}] = V\,K,
+\end{equation*}
+and the orientation sign of the query face is
+$\sigma=\mathrm{orient}_3(A,E,D,C)=\mathrm{sign}(V)$. Therefore
+$\sigma\cdot\mathrm{sign}(\Gamma_{TSS,T})=\mathrm{sign}(K)$ if $V\neq0$ (and
+$0$ if $V=0$): the factor $V$ contributes nothing to the sign. It is
+however the factor that breaks the floating-point filter on nearly flat
+tetrahedra: the value of $\Gamma_{TSS,T}$ is proportional to $V$, whereas
+the error bound of its expanded form is not, so the filter fails there and
+the evaluation falls through to exact arithmetic. $K$ depends on the edge $AE$ only, and is
+shared by the two faces that meet at it.
+\end{remark}
+
 \subsubsection*{(d) SSS --- a Voronoi vertex (circumcenter)}
 Against a fourth S constraint $(s\!\to\!u)$: $\mathrm{feasible} =
 -\mathrm{sign}(a_{\mathcal S}\cdot p-c_{\mathcal S}) =
@@ -1712,7 +1779,9 @@ degree $6$.
     opposite tetrahedron vertex and $(P_1,P_2,P_3)$ the query face's
     vertices in the exact order used to build its normal
     $n=(P_2-P_1)\times(P_3-P_1)$ --- a permutation of the face vertices
-    flips $n$ and hence $\sigma$.
+    flips $n$ and hence $\sigma$. The same-tetrahedron TSS query does not
+    need $\sigma$ (Remark~\ref{rem:tss-same-tet}): its formula already refers
+    to the interior side.
     \item \emph{Reference point.} $A$ is a face vertex (an edge vertex when
     two T constraints are definers or share a common face); by
     Lemma~\ref{lem:refpoint} the predicate value does not depend on it, so

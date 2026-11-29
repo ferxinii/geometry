@@ -24,7 +24,7 @@ struct int_const : grp::static_constant_interface<double> {
 // When a T constraint helps define the vertex its Gamma row has a zero offset;
 // we never build a literal 0 matrix entry (the filter cannot bound a zero leaf),
 // but cofactor-expand Gamma along the offset column into a zero-free sum of
-// c*(3x3 minor) terms.  See lp3_predicates.tex (Remark: zero-free Gamma).
+// c*(3x3 minor) terms.  See geometric_tests.tex (Remark: zero-free implementation).
 // ===========================================================================
 
 // ---------------------------------------------------------------------------
@@ -228,7 +228,7 @@ extern "C" int lp3_det_TTS(double Ax, double Ay, double Az,
 // ---------------------------------------------------------------------------
 // lp3_feasible_TTS_T -- vertex (T,T,S) [bisector s->t cutting tet edge AB]
 // tested against a query tet face Tc=(Pc,Qc,Rc).  Surface edge-ordering
-// predicate (see lp3_predicates.tex, Prop. "TTS vs T, signed"): the clip omitted
+// predicate (see geometric_tests.tex, cell-tetrahedron (b)): the clip omitted
 // this because TTS-vs-T is automatic within the vertex's own tet, but ordering
 // two vertices on a shared edge needs the genuine sign against another face.
 // feasible = -sign(gA*wB - gB*wA) * sign(gA - gB)
@@ -415,7 +415,7 @@ extern "C" int lp3_feasible_TSS_S(double Ax, double Ay, double Az,
 //   -c1*det[t2-s; n_T1; n_T2] + c2*det[t1-s; n_T1; n_T2],  cY=|Y-A|^2-|s-A|^2.
 // NOTE: n_T2 uses the fixed order (E-A)x(D-A); this returns feasibility relative
 // to that raw orientation. The caller multiplies by the query face's interior
-// orientation sign sigma_f (see lp3_predicates.tex, Face-orientation convention).
+// orientation sign sigma_f (see geometric_tests.tex, Conventions).
 // Inputs: A(_1-_3), E(_4-_6), C(_7-_9), D(_10-_12), s(_13-_15),
 //         t1(_16-_18), t2(_19-_21)
 // ---------------------------------------------------------------------------
@@ -500,8 +500,8 @@ extern "C" int lp3_feasible_TSS_T(double Ax, double Ay, double Az,
 // lp3_feasible_TSS_T_gen -- vertex (T,S,S) [Voronoi edge s->t1 ^ s->t2, meeting
 // its definer face T1=(A,Q1,R1)] tested against an ARBITRARY query face
 // T2=(P2,Q2,R2), not assumed to share an edge with T1 (surface edge ordering).
-// Reference A on T1 (only T1's offset vanishes); see lp3_predicates.tex,
-// Prop "TSS vs an arbitrary face".
+// Reference A on T1 (only T1's offset vanishes); see geometric_tests.tex,
+// cell-tetrahedron (c).
 //   n_T1=(Q1-A)x(R1-A);  n_T2=(Q2-P2)x(R2-P2);  cY=|Y-A|^2-|s-A|^2;
 //   w = n_T2.(P2-A);  Delta_TSS = det[t1-s; t2-s; n_T1] = lp3_D_TSS(A,Q1,R1,...).
 //   Gamma = -c1*det[t2-s;n_T1;n_T2] + c2*det[t1-s;n_T1;n_T2] + w*Delta_TSS.
