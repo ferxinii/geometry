@@ -20,7 +20,7 @@ typedef struct { e_ctype3 type; int idx; } s_cid3;
  * counterpart (power_lp2_* / power_lp3_*, test_orthosphere); the purely
  * tet-face (T-only) cases are weight-independent.  lp3_D is unweighted only. */
 int lp3_D(const s_point tet[4], s_point s, const s_points *seeds,
-          s_cid3 a, s_cid3 b, s_cid3 c);
+          s_cid3 a, s_cid3 b, s_cid3 c); /* UNUSED (no caller in geometry or vor3d) */
 int lp3_feasible(const s_point tet[4], const int sigma_f[4], s_point s,
                  const s_points *seeds, const double *weights, double s_w,
                  s_cid3 a, s_cid3 b, s_cid3 c, s_cid3 d);

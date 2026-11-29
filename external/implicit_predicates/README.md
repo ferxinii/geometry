@@ -3,6 +3,10 @@ Vendored from Marco Attene's "Indirect predicates for geometric constructions"
 explicit or an implicit combination of other points (e.g. a Steiner point
 introduced by an edge split).
 
+License: GNU LGPL v3 or later (see the header of each file), text in COPYING.LESSER,
+which builds on the GNU GPL v3 in COPYING. These files remain under the LGPL,
+including the local modification described below.
+
 Single include in your code:
     #include "indirect_predicates.h"
 That one include pulls the entire chain. Just keep all 8 files in the same directory.
