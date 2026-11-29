@@ -130,6 +130,17 @@ int power_lp3_feasible_SSS_T(double sx, double sy, double sz,
                              double Rx, double Ry, double Rz,
                              double ws, double wt1, double wt2, double wt3);
 
+/* power_lp3_gamma_SSS_T -- weighted analogue of lp3_gamma_SSS_T: the sign of
+ * Gamma^w alone (no slope factor), same arguments as power_lp3_feasible_SSS_T. */
+int power_lp3_gamma_SSS_T(double sx, double sy, double sz,
+                          double t1x, double t1y, double t1z,
+                          double t2x, double t2y, double t2z,
+                          double t3x, double t3y, double t3z,
+                          double Ax, double Ay, double Az,
+                          double Qx, double Qy, double Qz,
+                          double Rx, double Ry, double Rz,
+                          double ws, double wt1, double wt2, double wt3);
+
 /* power_lp2_feasible_S_S_T0/T1/T2 -- weighted analogues of
  * lp2_feasible_S_S_T0/T1/T2 (nface_face_crossings' domain-boundary-face
  * crossing test). factor1 = sign(a_j*b_k-a_k*b_j) is built only from the

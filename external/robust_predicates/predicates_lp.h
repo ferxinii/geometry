@@ -177,6 +177,7 @@ int lp3_feasible_TSS_T_gen(double Ax, double Ay, double Az,
                            double t2x, double t2y, double t2z);
 
 // Caller multiplies by the face interior-orientation sign.
+// lp3_feasible_SSS_T = orient3d(t1,t2,t3,s) * lp3_gamma_SSS_T.
 int lp3_feasible_SSS_T(double sx, double sy, double sz,
                        double t1x, double t1y, double t1z,
                        double t2x, double t2y, double t2z,
@@ -184,6 +185,15 @@ int lp3_feasible_SSS_T(double sx, double sy, double sz,
                        double Ax, double Ay, double Az,
                        double Qx, double Qy, double Qz,
                        double Rx, double Ry, double Rz);
+
+// lp3_gamma_SSS_T -- sign of Gamma_{SSS,T} alone (no slope factor).
+int lp3_gamma_SSS_T(double sx, double sy, double sz,
+                    double t1x, double t1y, double t1z,
+                    double t2x, double t2y, double t2z,
+                    double t3x, double t3y, double t3z,
+                    double Ax, double Ay, double Az,
+                    double Qx, double Qy, double Qz,
+                    double Rx, double Ry, double Rz);
 
 #ifdef __cplusplus
 }

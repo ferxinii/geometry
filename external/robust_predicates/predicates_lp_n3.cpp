@@ -693,6 +693,20 @@ namespace lp3_feasible_SSS_T_factor2_impl {
     using pred        = grp::staged_predicate<semi_static, exact>;
 }
 
+// Gamma alone (no slope factor), same inputs.
+extern "C" int lp3_gamma_SSS_T(double sx, double sy, double sz,
+                               double t1x, double t1y, double t1z,
+                               double t2x, double t2y, double t2z,
+                               double t3x, double t3y, double t3z,
+                               double Ax, double Ay, double Az,
+                               double Qx, double Qy, double Qz,
+                               double Rx, double Ry, double Rz)
+{
+    return lp3_feasible_SSS_T_factor2_impl::pred{}.apply(
+                sx,sy,sz, t1x,t1y,t1z, t2x,t2y,t2z, t3x,t3y,t3z,
+                Ax,Ay,Az, Qx,Qy,Qz, Rx,Ry,Rz);
+}
+
 extern "C" int lp3_feasible_SSS_T(double sx, double sy, double sz,
                                   double t1x, double t1y, double t1z,
                                   double t2x, double t2y, double t2z,
@@ -704,9 +718,8 @@ extern "C" int lp3_feasible_SSS_T(double sx, double sy, double sz,
     return lp3_feasible_SSS_T_factor1_impl::pred{}.apply(
                 sx,sy,sz, t1x,t1y,t1z, t2x,t2y,t2z, t3x,t3y,t3z,
                 Ax,Ay,Az, Qx,Qy,Qz, Rx,Ry,Rz)
-         * lp3_feasible_SSS_T_factor2_impl::pred{}.apply(
-                sx,sy,sz, t1x,t1y,t1z, t2x,t2y,t2z, t3x,t3y,t3z,
-                Ax,Ay,Az, Qx,Qy,Qz, Rx,Ry,Rz);
+         * lp3_gamma_SSS_T(sx,sy,sz, t1x,t1y,t1z, t2x,t2y,t2z, t3x,t3y,t3z,
+                           Ax,Ay,Az, Qx,Qy,Qz, Rx,Ry,Rz);
 }
 
 

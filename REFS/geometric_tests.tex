@@ -1768,7 +1768,11 @@ drops the T term and leaves
 \begin{equation*}
     \Gamma_{SSS,T} = -c_1\det[t_2{-}s;t_3{-}s;n_T] + c_2\det[t_1{-}s;t_3{-}s;n_T] - c_3\det[t_1{-}s;t_2{-}s;n_T],
 \end{equation*}
-degree $6$.
+degree $6$. The factor $\Delta_{SSS}=\mathrm{orient}_3(t_1,t_2,t_3,s)$ depends
+only on the Voronoi vertex, and not on the weights, so its sign is computed
+once per vertex and reused for every face. \texttt{lp3\_gamma\_SSS\_T} (and
+its power version) returns $\mathrm{sign}(\Gamma_{SSS,T})$ alone. A flat
+$(s,t_1,t_2,t_3)$ has $\Delta_{SSS}=0$, hence the value $0$ for every face.
 \end{proof}
 
 \subsubsection*{Conventions}
