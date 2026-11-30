@@ -31,6 +31,17 @@ int lp3_vcell_maybe_hits_tri(const s_point tri[3], s_point s,
                              const s_points *seeds, const double *weights, double s_w,
                              const int *nbr, int NB);
 
+/* Coordinates of the point where three planes meet, for a cell with seed s: the
+ * float solve when its proven error is small, the exact one otherwise. Weights 0:
+ * unweighted. Return 0 (out not written) iff there is no single such point. */
+int lp3_point_3bisectors(s_point s, s_point t1, s_point t2, s_point t3,
+                         double ws, double w1, double w2, double w3, s_point *out);
+int lp3_point_2bisectors_plane(s_point s, s_point t1, s_point t2,
+                               double ws, double w1, double w2,
+                               s_point A, s_point Q, s_point R, s_point *out);
+int lp3_point_bisector_line(s_point s, s_point t, double ws, double wt,
+                            s_point A, s_point B, s_point *out);
+
 // ***************************** HELPERS ***************************************
 static inline void lp3_face_idx(int f, int out[3])
 {   /* The three vertex indices of face f (the ones != f), ascending. */

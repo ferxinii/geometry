@@ -195,6 +195,34 @@ int lp3_gamma_SSS_T(double sx, double sy, double sz,
                     double Qx, double Qy, double Qz,
                     double Rx, double Ry, double Rz);
 
+// lp3_point_* -- coordinates X of the point where three boundaries meet (see
+// predicates_lp_points.cpp). Weights 0: unweighted. Returns 1, or 0 (X undefined)
+// iff the three planes do not meet in a single point (exact).
+// The error of X is at most 1e-11 |X - s|_inf plus the rounding of X to doubles.
+// SSS: Voronoi vertex.
+int lp3_point_SSS(double sx, double sy, double sz,
+                  double t1x, double t1y, double t1z,
+                  double t2x, double t2y, double t2z,
+                  double t3x, double t3y, double t3z,
+                  double ws, double w1, double w2, double w3, double X[3]);
+
+// TSS: plane AQR and the bisectors of s, t1 and s, t2 (Voronoi edge).
+int lp3_point_TSS(double Ax, double Ay, double Az,
+                  double Qx, double Qy, double Qz,
+                  double Rx, double Ry, double Rz,
+                  double sx, double sy, double sz,
+                  double t1x, double t1y, double t1z,
+                  double t2x, double t2y, double t2z,
+                  double ws, double w1, double w2, double X[3]);
+
+// TTS: line AB and the bisector of s, t. X is on AB up to rounding: its error has
+// a few 2^-53 max(|A|,|B|) more.
+int lp3_point_TTS(double Ax, double Ay, double Az,
+                  double Bx, double By, double Bz,
+                  double sx, double sy, double sz,
+                  double tx, double ty, double tz,
+                  double ws, double wt, double X[3]);
+
 #ifdef __cplusplus
 }
 #endif

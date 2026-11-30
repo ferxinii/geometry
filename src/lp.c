@@ -214,3 +214,37 @@ int lp3_vcell_maybe_hits_tri(const s_point tri[3], s_point s,
     }
     return 1;
 }
+
+
+/* ------ lp3_point_* : coordinates of the point where three planes meet ------ */
+int lp3_point_3bisectors(s_point s, s_point t1, s_point t2, s_point t3,
+                         double ws, double w1, double w2, double w3, s_point *out)
+{
+    double X[3];
+    if (!lp3_point_SSS(s.x,s.y,s.z, t1.x,t1.y,t1.z, t2.x,t2.y,t2.z, t3.x,t3.y,t3.z,
+                       ws, w1, w2, w3, X)) return 0;
+    *out = (s_point){ .x = X[0], .y = X[1], .z = X[2] };
+    return 1;
+}
+
+
+int lp3_point_2bisectors_plane(s_point s, s_point t1, s_point t2,
+                               double ws, double w1, double w2,
+                               s_point A, s_point Q, s_point R, s_point *out)
+{
+    double X[3];
+    if (!lp3_point_TSS(A.x,A.y,A.z, Q.x,Q.y,Q.z, R.x,R.y,R.z, s.x,s.y,s.z,
+                       t1.x,t1.y,t1.z, t2.x,t2.y,t2.z, ws, w1, w2, X)) return 0;
+    *out = (s_point){ .x = X[0], .y = X[1], .z = X[2] };
+    return 1;
+}
+
+
+int lp3_point_bisector_line(s_point s, s_point t, double ws, double wt,
+                            s_point A, s_point B, s_point *out)
+{
+    double X[3];
+    if (!lp3_point_TTS(A.x,A.y,A.z, B.x,B.y,B.z, s.x,s.y,s.z, t.x,t.y,t.z, ws, wt, X)) return 0;
+    *out = (s_point){ .x = X[0], .y = X[1], .z = X[2] };
+    return 1;
+}

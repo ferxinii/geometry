@@ -18,6 +18,7 @@ add_library(predicates_lp EXCLUDE_FROM_ALL STATIC
     predicates_lp_n2.cpp
     predicates_lp_n3.cpp
     predicates_lp_power.cpp
+    predicates_lp_points.cpp
 )
 
 foreach(_tgt predicates_basic predicates_power predicates_lp)
