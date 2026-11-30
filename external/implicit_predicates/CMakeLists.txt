@@ -14,7 +14,7 @@ target_include_directories(implicit_predicates
 target_compile_features(implicit_predicates PRIVATE cxx_std_20)
 
 target_compile_options(implicit_predicates PRIVATE
-    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-frounding-math>
+    "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-frounding-math;-ffp-contract=off>"   # no implicit FMA
     $<$<CXX_COMPILER_ID:MSVC>:/fp:strict>
 )
 

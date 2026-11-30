@@ -29,6 +29,8 @@ foreach(_tgt predicates_basic predicates_power predicates_lp)
         ${CMAKE_CURRENT_SOURCE_DIR}
     )
     target_compile_features(${_tgt} PRIVATE cxx_std_20)
+    target_compile_options(${_tgt} PRIVATE
+        $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>)   # exact arithmetic: no implicit FMA
     # C-only consumers link with the C driver, which omits the C++ runtime;
     # the C++ driver adds it itself (adding it again makes ld warn on macOS).
     target_link_libraries(${_tgt} INTERFACE $<$<NOT:$<LINK_LANGUAGE:CXX>>:stdc++>)
