@@ -36,6 +36,10 @@ void itest_point_set_lnc(s_implicit_pred_reg *reg, int id, int v1, int v2, doubl
  * Arguments are registry point indices; any may be explicit or LNC. */
 int itest_orient3d(s_implicit_pred_reg *reg, int a, int b, int c, int d);
 
+/* Sign of ((a-v)x(b-v)) x ((p-v)x(q-v)) . ((r-v)x(s-v)): side of plane (v,r,s) on
+ * which the line common to planes (v,a,b) and (v,p,q) lies (0 if undefined). */
+int itest_normals_det(s_implicit_pred_reg *reg, int v, int a, int b, int p, int q, int r, int s);
+
 /* inSphere -- returns -1 (inside), 0 (on), +1 (outside).
  * Arguments are registry point indices; any may be explicit or LNC. */
 int itest_insphere(s_implicit_pred_reg *reg, int a, int b, int c, int d, int e);

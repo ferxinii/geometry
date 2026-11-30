@@ -39,6 +39,50 @@ static void ensure_entry(implicit_predicate_registry *reg, int id)
     while ((int)reg->entries.N <= id) dynarray_push(&reg->entries, &blank);
 }
 
+/* itest_normals_det. Coordinates of any point; LNC points have denominator 1. */
+template <class N> struct vec3 { N x, y, z; };
+
+static void coords_of(const genericPoint &g, vec3<interval_number> &o)
+{
+    if (g.isExplicit3D()) {
+        const explicitPoint3D &e = g.toExplicit3D();
+        o.x = e.X(); o.y = e.Y(); o.z = e.Z();
+    } else {
+        interval_number d;
+        g.toLNC().getIntervalLambda(o.x, o.y, o.z, d);
+    }
+}
+
+static void coords_of(const genericPoint &g, vec3<bigfloat> &o)
+{
+    if (g.isExplicit3D()) {
+        const explicitPoint3D &e = g.toExplicit3D();
+        o.x = e.X(); o.y = e.Y(); o.z = e.Z();
+    } else {
+        bigfloat d;
+        g.toLNC().getBigfloatLambda(o.x, o.y, o.z, d);
+    }
+}
+
+template <class N> static N det3(const vec3<N> &a, const vec3<N> &b, const vec3<N> &c)
+{
+    return a.x * (b.y * c.z - b.z * c.y) + a.y * (b.z * c.x - b.x * c.z) + a.z * (b.x * c.y - b.y * c.x);
+}
+
+/* P = {v,a,b,p,q,r,s}.  With [x,y,z] = det3(x-v, y-v, z-v), the value is
+ * [a,b,q][p,r,s] - [a,b,p][q,r,s]. */
+template <class N> static N normals_det(const vec3<N> P[7])
+{
+    vec3<N> e[6];
+    for (int i = 0; i < 6; i++) {
+        e[i].x = P[i+1].x - P[0].x;
+        e[i].y = P[i+1].y - P[0].y;
+        e[i].z = P[i+1].z - P[0].z;
+    }
+    return det3(e[0], e[1], e[3]) * det3(e[2], e[4], e[5])
+         - det3(e[0], e[1], e[2]) * det3(e[3], e[4], e[5]);
+}
+
 extern "C" {
 
 void itest_init()
@@ -95,12 +139,11 @@ void itest_point_set_lnc(implicit_predicate_registry *reg, int id, int v1, int v
     int lnc_local_id = (int)reg->lnc_pts.N;
     dynarray_push(&reg->lnc_pts, &lnc);
 
-    /* Also store this point's rounded coords as an explicit shadow, computed
-     * with the SAME t*V[v1]+(1-t)*V[v2] formula the builder uses for M
-     * (points.p), so this shadow == M exactly and nested LNCs stay
-     * consistent with the rounded geometry. A FUTURE LNC that references id
-     * as an endpoint resolves through entries[id].shadow_local_id, never
-     * through the exact LNC above. */
+    /* Also store this point's rounded coords as an explicit shadow. A FUTURE
+     * LNC that references id as an endpoint resolves through
+     * entries[id].shadow_local_id, never through the exact LNC above. The shadow
+     * can differ in the last bit from coordinates the caller rounds itself
+     * (no FMA here, see CMakeLists.txt). */
     explicitPoint3D shadow(t * vp1.X() + (1.0 - t) * vp2.X(),
                            t * vp1.Y() + (1.0 - t) * vp2.Y(),
                            t * vp1.Z() + (1.0 - t) * vp2.Z());
@@ -114,6 +157,31 @@ void itest_point_set_lnc(implicit_predicate_registry *reg, int id, int v1, int v
 int itest_orient3d(implicit_predicate_registry *reg, int a, int b, int c, int d)
 {
     return genericPoint::orient3D(resolve(reg, a), resolve(reg, b), resolve(reg, c), resolve(reg, d));
+}
+
+int itest_normals_det(implicit_predicate_registry *reg, int v, int a, int b, int p, int q, int r, int s)
+{
+    const int id[7] = {v, a, b, p, q, r, s};
+    vec3<interval_number> I[7];
+    for (int i = 0; i < 7; i++) coords_of(resolve(reg, id[i]), I[i]);
+
+    /* Interval products drop NaN (inf * 0), so an overflow must not decide the
+     * sign. The degree is 6: below 2^150 nothing overflows, otherwise go exact. */
+    const double big = 0x1p150;
+    bool in_range = true;
+    for (int i = 0; i < 7; i++)
+        in_range = in_range && I[i].x < big && I[i].x > -big && I[i].y < big && I[i].y > -big
+                            && I[i].z < big && I[i].z > -big;
+    if (in_range) {
+        setFPUModeToRoundUP();
+        interval_number d = normals_det(I);
+        setFPUModeToRoundNEAR();
+        if (d.signIsReliable()) return d.sign();
+    }
+
+    vec3<bigfloat> B[7];
+    for (int i = 0; i < 7; i++) coords_of(resolve(reg, id[i]), B[i]);
+    return sgn(normals_det(B));
 }
 
 int itest_insphere(implicit_predicate_registry *reg, int a, int b, int c, int d, int e)
