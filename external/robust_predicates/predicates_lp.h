@@ -198,7 +198,8 @@ int lp3_gamma_SSS_T(double sx, double sy, double sz,
 // lp3_point_* -- coordinates X of the point where three boundaries meet (see
 // predicates_lp_points.cpp). Weights 0: unweighted. Returns 1, or 0 (X undefined)
 // iff the three planes do not meet in a single point (exact).
-// The error of X is at most 1e-11 |X - s|_inf plus the rounding of X to doubles.
+// The error of X is at most LP3_POINT_TOL |X - s|_inf plus the rounding of X to doubles.
+#define LP3_POINT_TOL 1e-11
 // SSS: Voronoi vertex.
 int lp3_point_SSS(double sx, double sy, double sz,
                   double t1x, double t1y, double t1z,

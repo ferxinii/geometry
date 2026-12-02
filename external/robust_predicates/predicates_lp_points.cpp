@@ -17,10 +17,12 @@ namespace mp  = boost::mp11;
 // Cramer's rule relative to the seed s: X - s = n / (2 D), with n and D
 // polynomials in the input. They are evaluated in floating point together with
 // the library's forward error bound; the point is kept if the error proven for
-// X - s is at most POINT_TOL * |X - s|_inf. Otherwise n and D are evaluated
-// exactly (expansions) and only the last sums and quotients are rounded.
+// X - s is at most LP3_POINT_TOL * |X - s|_inf. Otherwise n and D are evaluated
+// exactly (expansions) and only the last sums and quotients are rounded: each
+// expansion is nonoverlapping and summed in increasing magnitude, so it is within
+// about 1 ulp of its exact value; after the one division q_k = n_k / D is within
+// about 3u |q_k| <= 3u max|q|, far below LP3_POINT_TOL max|q| (u = 2^-53).
 // ===========================================================================
-static constexpr double POINT_TOL = 1e-11;
 
 namespace lp3_point_impl {
 
@@ -92,7 +94,7 @@ static int point(double out[3], double sx, double sy, double sz, const A &...a)
     bool ok = dl > 0 && std::isfinite(m);
     for (int k = 0; k < 3 && ok; k++)
         ok = 1.125 * ((e[k] + std::fabs(q[k]) * e[3]) / dl) + 0x1p-50 * std::fabs(q[k]) + 0x1p-1000
-             <= POINT_TOL * m;
+             <= LP3_POINT_TOL * m;
     if (!ok) {
         double d = exact_value<D>::get(sx, sy, sz, a...);
         if (d == 0) return 0;
@@ -231,7 +233,7 @@ extern "C" int lp3_point_TTS(double Ax, double Ay, double Az,
     double m = std::fmax(std::fabs(X[0] - sx), std::fmax(std::fabs(X[1] - sy), std::fabs(X[2] - sz)));
     // the error of lam moves X along AB
     if (dl > 0 && L <= 0x1p1000 && std::isfinite(m) &&
-        1.125 * ((e[0] + std::fabs(lam) * e[1]) / dl) * L + 0x1p-1000 <= POINT_TOL * m) return 1;
+        1.125 * ((e[0] + std::fabs(lam) * e[1]) / dl) * L + 0x1p-1000 <= LP3_POINT_TOL * m) return 1;
     double d = exact_value<D>::get(sx,sy,sz, tx,ty,tz, Ax,Ay,Az, Bx,By,Bz, ws,wt);
     if (d == 0) return 0;
     lam = exact_value<N>::get(sx,sy,sz, tx,ty,tz, Ax,Ay,Az, Bx,By,Bz, ws,wt) / d;
