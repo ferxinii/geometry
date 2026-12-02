@@ -40,6 +40,9 @@ int itest_orient3d(s_implicit_pred_reg *reg, int a, int b, int c, int d);
  * which the line common to planes (v,a,b) and (v,p,q) lies (0 if undefined). */
 int itest_normals_det(s_implicit_pred_reg *reg, int v, int a, int b, int p, int q, int r, int s);
 
+/* Sign of det3(a-b, c-d, e-f), as orient3d_dd; any point may be explicit or LNC. */
+int itest_orient3d_dd(s_implicit_pred_reg *reg, int a, int b, int c, int d, int e, int f);
+
 /* inSphere -- returns -1 (inside), 0 (on), +1 (outside).
  * Arguments are registry point indices; any may be explicit or LNC. */
 int itest_insphere(s_implicit_pred_reg *reg, int a, int b, int c, int d, int e);

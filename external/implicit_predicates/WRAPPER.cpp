@@ -184,6 +184,37 @@ int itest_normals_det(implicit_predicate_registry *reg, int v, int a, int b, int
     return sgn(normals_det(B));
 }
 
+int itest_orient3d_dd(implicit_predicate_registry *reg, int a, int b, int c, int d, int e, int f)
+{
+    const int id[6] = {a, b, c, d, e, f};
+    vec3<interval_number> I[6];
+    for (int i = 0; i < 6; i++) coords_of(resolve(reg, id[i]), I[i]);
+
+    /* Degree 3: below 2^300 nothing overflows (see itest_normals_det). */
+    const double big = 0x1p300;
+    bool in_range = true;
+    for (int i = 0; i < 6; i++)
+        in_range = in_range && I[i].x < big && I[i].x > -big && I[i].y < big && I[i].y > -big
+                            && I[i].z < big && I[i].z > -big;
+    if (in_range) {
+        setFPUModeToRoundUP();
+        vec3<interval_number> r[3];
+        for (int i = 0; i < 3; i++) {
+            r[i].x = I[2*i].x - I[2*i+1].x; r[i].y = I[2*i].y - I[2*i+1].y; r[i].z = I[2*i].z - I[2*i+1].z;
+        }
+        interval_number d = det3(r[0], r[1], r[2]);
+        setFPUModeToRoundNEAR();
+        if (d.signIsReliable()) return d.sign();
+    }
+
+    vec3<bigfloat> B[6], r[3];
+    for (int i = 0; i < 6; i++) coords_of(resolve(reg, id[i]), B[i]);
+    for (int i = 0; i < 3; i++) {
+        r[i].x = B[2*i].x - B[2*i+1].x; r[i].y = B[2*i].y - B[2*i+1].y; r[i].z = B[2*i].z - B[2*i+1].z;
+    }
+    return sgn(det3(r[0], r[1], r[2]));
+}
+
 int itest_insphere(implicit_predicate_registry *reg, int a, int b, int c, int d, int e)
 {
     return genericPoint::inSphere(resolve(reg, a), resolve(reg, b), resolve(reg, c), resolve(reg, d), resolve(reg, e));
