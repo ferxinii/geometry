@@ -487,15 +487,18 @@ static int topology_is_valid(int Nfaces, int *faces, s_dynarray *out_edges)
 
 typedef struct { int pid; double dist; int next; } s_cl_node;
 
+/* Visibility is exact (test_orientation); the float distance only ranks the visible faces. */
 static int farthest_visible_face(const s_points *points, const int *faces,
                                   int from, int to, s_point p,
                                   double *out_dist)
 {
     int best_f = -1;
-    double best_d = 0.0;
+    double best_d = -1.0;
     for (int f = from; f < to; f++) {
         s_point fv[3]; vertices_face(points, faces, f, fv);
-        double d = signed_distance_point_to_plane(p, fv);
+        if (test_orientation(fv, p) >= 0) continue;
+        double d = fabs(signed_distance_point_to_plane(p, fv));
+        if (!(d == d)) d = 0.0;
         if (d > best_d) { best_d = d; best_f = f; }
     }
     if (out_dist) *out_dist = best_d;
