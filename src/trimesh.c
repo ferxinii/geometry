@@ -2,6 +2,7 @@
 #include "gtests.h"
 #include "hash.h"
 #include "dynarray.h"
+#include "predicates_basic.h"
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -351,64 +352,6 @@ fail:
 
 
 /* -----------------------------------------------------------------------
- * point_in_trimesh  (Phase 2 - ray casting)
- * ----------------------------------------------------------------------- */
-
-int point_in_trimesh(const s_trimesh *m, s_point p, int max_retries)
-{
-    if (!trimesh_is_valid(m)) return -1;
-
-    /* TODO (post-MVP): replace arbitrary perturbation coefficients with a
-     * pre-computed set of well-spread directions (e.g. icosahedron vertices)
-     * so retries have a geometric coverage guarantee. */
-
-    /* TODO (post-MVP): ray_len should be 2x the diagonal of the mesh AABB,
-     * computed from m->points, and exposed as a parameter so callers with
-     * large meshes are not silently under-covered by the fixed 1e9. */
-
-    double dx = 1.0, dy = 0.0, dz = 0.0;
-    double ray_len = 1e9;
-
-    for (int attempt = 0; attempt <= max_retries; attempt++) {
-        s_point ray_end;
-        ray_end.x = p.x + ray_len * dx;
-        ray_end.y = p.y + ray_len * dy;
-        ray_end.z = p.z + ray_len * dz;
-        s_point segment[2] = { p, ray_end };
-
-        int count = 0;
-        bool retry = false;
-
-        for (int i = 0; i < m->Nf; i++) {
-            s_point tri[3] = {
-                m->points.p[m->faces[i*3+0]],
-                m->points.p[m->faces[i*3+1]],
-                m->points.p[m->faces[i*3+2]]
-            };
-            e_intersect_type r = test_segment_triangle_intersect_3D(
-                    segment, tri, 0.0);
-            if      (r == INTERSECT_NONDEGENERATE) count++;
-            else if (r == INTERSECT_DEGENERATE || r == INTERSECT_ERROR)
-                { retry = true; break; }
-        }
-
-        if (!retry) return count % 2;   /* odd = inside */
-
-        /* Perturb direction slightly and retry */
-        dx += 0.1 * (attempt + 1);
-        dy += 0.07 * (attempt + 1);
-        dz += 0.13 * (attempt + 1);
-        double len = sqrt(dx*dx + dy*dy + dz*dz);
-        dx /= len; dy /= len; dz /= len;
-    }
-
-    fprintf(stderr, "point_in_trimesh: degenerate intersection persists after %d retries.\n",
-            max_retries);
-    return -1;
-}
-
-
-/* -----------------------------------------------------------------------
  * trimesh_from_obj
  * ----------------------------------------------------------------------- */
 
@@ -486,44 +429,142 @@ fail:
 
 
 /* -----------------------------------------------------------------------
- * generalized winding number
+ * exact inside test (see trimesh.h)
  * ----------------------------------------------------------------------- */
 
-double trimesh_winding_number(const s_trimesh *m, s_point p)
+static inline int pit_o3(s_point a, s_point b, s_point c, s_point d)
 {
-    double w = 0.0;
-    for (int i = 0; i < m->Nf; i++) {
-        const int *f = &m->faces[i*3];
-        const double ax = m->points.p[f[0]].x - p.x;
-        const double ay = m->points.p[f[0]].y - p.y;
-        const double az = m->points.p[f[0]].z - p.z;
-        const double bx = m->points.p[f[1]].x - p.x;
-        const double by = m->points.p[f[1]].y - p.y;
-        const double bz = m->points.p[f[1]].z - p.z;
-        const double cx = m->points.p[f[2]].x - p.x;
-        const double cy = m->points.p[f[2]].y - p.y;
-        const double cz = m->points.p[f[2]].z - p.z;
-
-        const double la = sqrt(ax*ax + ay*ay + az*az);
-        const double lb = sqrt(bx*bx + by*by + bz*bz);
-        const double lc = sqrt(cx*cx + cy*cy + cz*cz);
-
-        const double det = ax*(by*cz - bz*cy)
-                         - ay*(bx*cz - bz*cx)
-                         + az*(bx*cy - by*cx);
-        const double den = la*lb*lc
-                         + (ax*bx + ay*by + az*bz) * lc
-                         + (bx*cx + by*cy + bz*cz) * la
-                         + (cx*ax + cy*ay + cz*az) * lb;
-
-        w += atan2(det, den);          /* Omega/2 for this face */
-    }
-    return w / (2.0 * M_PI);           /* sum(Omega) / 4pi */
+    return orient3d(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z);
 }
 
-int point_in_trimesh_winding(const s_trimesh *m, s_point p)
+static inline int pit_o2(s_point a, s_point b, s_point c, int i, int j)
 {
-    return fabs(trimesh_winding_number(m, p)) > 0.5;
+    return orient2d(a.coords[i], a.coords[j], b.coords[i], b.coords[j],
+                    c.coords[i], c.coords[j]);
+}
+
+/* abc collinear (zero area), exact */
+static bool pit_collinear(s_point a, s_point b, s_point c)
+{
+    return !pit_o2(a, b, c, 1, 2) && !pit_o2(a, b, c, 2, 0) && !pit_o2(a, b, c, 0, 1);
+}
+
+/* p coplanar with abc: is p in the closed triangle? Exact, through the first
+ * coordinate projection in which abc has nonzero area (an affine bijection of
+ * the plane). A collinear abc contains nothing (its points lie on the edges of
+ * the neighbouring faces). */
+static bool pit_in_triangle(s_point a, s_point b, s_point c, s_point p)
+{
+    for (int ax = 0; ax < 3; ax++) {
+        int i = (ax + 1) % 3, j = (ax + 2) % 3;
+        int s = pit_o2(a, b, c, i, j);
+        if (!s) continue;
+        return pit_o2(a, b, p, i, j) != -s && pit_o2(b, c, p, i, j) != -s &&
+               pit_o2(c, a, p, i, j) != -s;
+    }
+    return false;
+}
+
+/* Segment pq against triangle abc; sp = orient3d(a,b,c,p); p is not on the
+ * closed triangle. 1: pq crosses its interior; 0: misses it; -1: degenerate
+ * (q on the plane, or pq through an edge or a vertex). Exact. */
+static int pit_cross(s_point a, s_point b, s_point c, s_point p, s_point q, int sp)
+{
+    int sq = pit_o3(a, b, c, q);
+    if (sq == 0) return pit_collinear(a, b, c) ? 0 : -1;
+    if (sp == 0 || sp == sq) return 0;   /* sp == 0: pq meets the plane only at p */
+    int t1 = pit_o3(p, q, a, b), t2 = pit_o3(p, q, b, c), t3 = pit_o3(p, q, c, a);
+    if (t1 != 0 && t1 == t2 && t2 == t3) return 1;
+    if ((t1 > 0 || t2 > 0 || t3 > 0) && (t1 < 0 || t2 < 0 || t3 < 0)) return 0;
+    return -1;
+}
+
+/* Fixed list of ray directions: one coordinate +-1, the other two from the
+ * fractional parts of multiples of sqrt(2)-1 and sqrt(3)-1 (no rational
+ * ratios, so no three of them are coplanar on ordinary inputs). */
+#define PIT_NDIR 32
+static s_point pit_direction(int k, int *ax)
+{
+    double u = fmod((k + 1) * 0.41421356237309515, 1.0) * 2.0 - 1.0;
+    double v = fmod((k + 1) * 0.73205080756887719, 1.0) * 2.0 - 1.0;
+    double s = (k & 1) ? -1.0 : 1.0;
+    *ax = (k / 2) % 3;
+    s_point d;
+    d.coords[*ax] = s;
+    d.coords[(*ax + 1) % 3] = u;
+    d.coords[(*ax + 2) % 3] = v;
+    return d;
+}
+
+static void pit_bbox(const s_trimesh *m, s_point *lo, s_point *hi)
+{
+    *lo = *hi = m->points.p[0];
+    for (int i = 1; i < m->points.N; i++)
+        for (int a = 0; a < 3; a++) {
+            double x = m->points.p[i].coords[a];
+            if (x < lo->coords[a]) lo->coords[a] = x;
+            if (x > hi->coords[a]) hi->coords[a] = x;
+        }
+}
+
+static bool pit_outside_box(s_point p, s_point lo, s_point hi)
+{
+    for (int a = 0; a < 3; a++)
+        if (p.coords[a] < lo.coords[a] || p.coords[a] > hi.coords[a]) return true;
+    return false;
+}
+
+/* q = p + L d with q outside the bbox (checked exactly), so q is outside. */
+static bool pit_far_point(s_point p, int k, s_point lo, s_point hi, s_point *q)
+{
+    int ax;
+    s_point d = pit_direction(k, &ax);
+    double L = 2.0 * (hi.coords[ax] - lo.coords[ax]) + 1.0;
+    for (int it = 0; it < 64; it++, L *= 2.0) {
+        for (int a = 0; a < 3; a++) q->coords[a] = p.coords[a] + L * d.coords[a];
+        double x = q->coords[ax];
+        if (!isfinite(x)) return false;
+        if (x < lo.coords[ax] || x > hi.coords[ax]) return true;
+    }
+    return false;
+}
+
+e_geom_test point_in_trimesh(const s_trimesh *m, s_point p)
+{
+    if (!trimesh_is_valid(m)) return TEST_ERROR;
+    s_point lo, hi;
+    pit_bbox(m, &lo, &hi);
+    if (pit_outside_box(p, lo, hi)) return TEST_OUT;
+
+    bool on_checked = false;
+    for (int k = 0; k < PIT_NDIR; k++) {
+        s_point q;
+        if (!pit_far_point(p, k, lo, hi, &q)) continue;
+        int cnt = 0;
+        bool deg = false;
+        for (int f = 0; f < m->Nf; f++) {
+            const int *F = &m->faces[3*f];
+            s_point a = m->points.p[F[0]], b = m->points.p[F[1]], c = m->points.p[F[2]];
+            int sp = pit_o3(a, b, c, p);
+            if (!on_checked && sp == 0 && pit_in_triangle(a, b, c, p)) return TEST_BOUNDARY;
+            if (deg) continue;   /* the first pass still finishes the ON check */
+            int r = pit_cross(a, b, c, p, q, sp);
+            if (r < 0) { deg = true; if (on_checked) break; }
+            else cnt += r;
+        }
+        on_checked = true;
+        if (!deg) return (cnt & 1) ? TEST_IN : TEST_OUT;
+    }
+    if (!on_checked) {
+        for (int f = 0; f < m->Nf; f++) {
+            const int *F = &m->faces[3*f];
+            s_point a = m->points.p[F[0]], b = m->points.p[F[1]], c = m->points.p[F[2]];
+            if (pit_o3(a, b, c, p) == 0 && pit_in_triangle(a, b, c, p)) return TEST_BOUNDARY;
+        }
+    }
+    fprintf(stderr, "point_in_trimesh: every ray of the direction list meets an edge "
+            "or a vertex (p = %.17g %.17g %.17g)\n", p.x, p.y, p.z);
+    return TEST_ERROR;
 }
 
 
@@ -536,28 +577,21 @@ int point_in_trimesh_winding(const s_trimesh *m, s_point p)
 #define IG_SURF    2
 #define IG_UNKNOWN 3
 
-/* Triangle-box overlap, Akenine-Moller SAT (13 axes).  Box is centered at c
- * with half-size h (cubic), inflated by a relative epsilon so any triangle
- * TOUCHING the closed box counts as overlapping despite FP roundoff --
- * conservativeness is what makes the grid labels exact (a voxel whose closed
- * cube meets the surface must never escape the SURFACE label). */
-static int ig_plane_box(const double n[3], const double v[3], double h)
-{
-    double vmin[3], vmax[3];
-    for (int q = 0; q < 3; q++) {
-        if (n[q] > 0.0) { vmin[q] = -h - v[q]; vmax[q] =  h - v[q]; }
-        else            { vmin[q] =  h - v[q]; vmax[q] = -h - v[q]; }
-    }
-    if (n[0]*vmin[0] + n[1]*vmin[1] + n[2]*vmin[2] > 0.0)  return 0;
-    if (n[0]*vmax[0] + n[1]*vmax[1] + n[2]*vmax[2] >= 0.0) return 1;
-    return 0;
-}
+/* Target points in a voxel, in voxel units from its centre (all inside it). */
+#define IG_NTARGET 8
+static const double ig_target[IG_NTARGET][3] = {
+    { 0.0, 0.0, 0.0 },        { 0.311, -0.273, 0.193 }, { -0.237, 0.171, -0.293 },
+    { 0.137, 0.371, -0.113 }, { -0.411, -0.071, 0.233 }, { 0.197, -0.431, -0.373 },
+    { -0.113, 0.293, 0.417 }, { 0.433, 0.117, -0.457 } };
 
-static int ig_tri_box_overlap(s_point c, double h,
-                              s_point va, s_point vb, s_point vc)
+/* Triangle-box overlap, separating axis test (13 axes). Box centred at c with
+ * half edge h. Projections onto any axis vector are a valid separation test,
+ * so the rounded axes only need the projections bounded: an error of at most
+ * ulp(M) + 1e-12 h per coordinate (M = largest coordinate of the grid, at
+ * most 1e4 voxels per axis), which the caller adds to h. A box that the
+ * triangle touches is never reported as separate. */
+static int ig_tri_box_overlap(s_point c, double h, s_point va, s_point vb, s_point vc)
 {
-    h *= 1.0 + 1e-9;   /* closed-box semantics under roundoff */
-
     const double v0[3] = { va.x - c.x, va.y - c.y, va.z - c.z };
     const double v1[3] = { vb.x - c.x, vb.y - c.y, vb.z - c.z };
     const double v2[3] = { vc.x - c.x, vc.y - c.y, vc.z - c.z };
@@ -565,168 +599,306 @@ static int ig_tri_box_overlap(s_point c, double h,
     const double e1[3] = { v2[0]-v1[0], v2[1]-v1[1], v2[2]-v1[2] };
     const double e2[3] = { v0[0]-v2[0], v0[1]-v2[1], v0[2]-v2[2] };
 
-    /* 9 cross-product axes a = e_i x unit_j; ties count as overlap (>) */
-#define IG_AXIS(a0, a1, a2, pA, pB) do { \
-        double _p0 = (a0)*pA[0] + (a1)*pA[1] + (a2)*pA[2]; \
-        double _p1 = (a0)*pB[0] + (a1)*pB[1] + (a2)*pB[2]; \
-        double _mn = _p0 < _p1 ? _p0 : _p1, _mx = _p0 < _p1 ? _p1 : _p0; \
+    /* ties count as overlap */
+#define IG_AXIS3(a0, a1, a2) do { \
+        double _p0 = (a0)*v0[0] + (a1)*v0[1] + (a2)*v0[2]; \
+        double _p1 = (a0)*v1[0] + (a1)*v1[1] + (a2)*v1[2]; \
+        double _p2 = (a0)*v2[0] + (a1)*v2[1] + (a2)*v2[2]; \
+        double _mn = fmin(_p0, fmin(_p1, _p2)), _mx = fmax(_p0, fmax(_p1, _p2)); \
         double _r  = h * (fabs(a0) + fabs(a1) + fabs(a2)); \
         if (_mn > _r || _mx < -_r) return 0; \
     } while (0)
 
-    IG_AXIS(0.0, -e0[2],  e0[1], v0, v2);   /* e0 x X */
-    IG_AXIS( e0[2], 0.0, -e0[0], v0, v2);   /* e0 x Y */
-    IG_AXIS(-e0[1],  e0[0], 0.0, v1, v2);   /* e0 x Z */
-    IG_AXIS(0.0, -e1[2],  e1[1], v0, v1);   /* e1 x X */
-    IG_AXIS( e1[2], 0.0, -e1[0], v0, v1);   /* e1 x Y */
-    IG_AXIS(-e1[1],  e1[0], 0.0, v0, v1);   /* e1 x Z */
-    IG_AXIS(0.0, -e2[2],  e2[1], v0, v1);   /* e2 x X */
-    IG_AXIS( e2[2], 0.0, -e2[0], v0, v1);   /* e2 x Y */
-    IG_AXIS(-e2[1],  e2[0], 0.0, v1, v2);   /* e2 x Z */
-#undef IG_AXIS
-
     /* 3 box axes */
-    for (int q = 0; q < 3; q++) {
-        double mn = v0[q], mx = v0[q];
-        if (v1[q] < mn) mn = v1[q];  if (v1[q] > mx) mx = v1[q];
-        if (v2[q] < mn) mn = v2[q];  if (v2[q] > mx) mx = v2[q];
-        if (mn > h || mx < -h) return 0;
-    }
-
-    /* triangle plane */
-    double n[3] = { e0[1]*e1[2] - e0[2]*e1[1],
-                    e0[2]*e1[0] - e0[0]*e1[2],
-                    e0[0]*e1[1] - e0[1]*e1[0] };
-    return ig_plane_box(n, v0, h);
+    IG_AXIS3(1.0, 0.0, 0.0);
+    IG_AXIS3(0.0, 1.0, 0.0);
+    IG_AXIS3(0.0, 0.0, 1.0);
+    /* 9 axes e_i x unit_j */
+    IG_AXIS3(0.0, -e0[2],  e0[1]);
+    IG_AXIS3( e0[2], 0.0, -e0[0]);
+    IG_AXIS3(-e0[1],  e0[0], 0.0);
+    IG_AXIS3(0.0, -e1[2],  e1[1]);
+    IG_AXIS3( e1[2], 0.0, -e1[0]);
+    IG_AXIS3(-e1[1],  e1[0], 0.0);
+    IG_AXIS3(0.0, -e2[2],  e2[1]);
+    IG_AXIS3( e2[2], 0.0, -e2[0]);
+    IG_AXIS3(-e2[1],  e2[0], 0.0);
+    /* triangle normal; all three vertices projected, since the rounded normal
+     * is not exactly normal to a thin triangle */
+    IG_AXIS3(e0[1]*e1[2] - e0[2]*e1[1], e0[2]*e1[0] - e0[0]*e1[2],
+             e0[0]*e1[1] - e0[1]*e1[0]);
+#undef IG_AXIS3
+    return 1;
 }
 
 static inline size_t ig_idx(const s_trimesh_inside_grid *g, int i, int j, int k)
 { return (size_t)i + (size_t)g->nx * ((size_t)j + (size_t)g->ny * (size_t)k); }
 
-int trimesh_inside_grid_build(const s_trimesh *m, int res,
-                              s_trimesh_inside_grid *g)
+static inline s_point ig_point(const s_trimesh_inside_grid *g, const int v[3], const double t[3])
+{
+    s_point p;
+    for (int a = 0; a < 3; a++)
+        p.coords[a] = g->origin.coords[a] + (v[a] + 0.5 + t[a]) * g->cell;
+    return p;
+}
+
+static inline int ig_surf_rank(const s_trimesh_inside_grid *g, size_t id)
+{
+    size_t w = id >> 6;
+    uint64_t below = g->surf_bits[w] & ((UINT64_C(1) << (id & 63)) - 1);
+    return (int)g->surf_rank[w] + __builtin_popcountll(below);
+}
+
+/* Label of the component of voxel v: the exact test at a target point of v. */
+static int ig_component_label(const s_trimesh_inside_grid *g, const s_trimesh *m, const int v[3])
+{
+    for (int t = 0; t < IG_NTARGET; t++) {
+        e_geom_test r = point_in_trimesh(m, ig_point(g, v, ig_target[t]));
+        if (r == TEST_IN)  return IG_IN;
+        if (r == TEST_OUT) return IG_OUT;
+    }
+    return -1;
+}
+
+static int ig_cmp_int(const void *a, const void *b)
+{
+    int x = *(const int *)a, y = *(const int *)b;
+    return (x > y) - (x < y);
+}
+
+int trimesh_inside_grid_build(const s_trimesh *m, int res, s_trimesh_inside_grid *g)
 {
     memset(g, 0, sizeof *g);
     if (!trimesh_is_valid(m)) return 0;
     if (res <= 0) res = 128;
+    if (res > 10000) return 0;
 
-    s_point lo = m->points.p[0], hi = m->points.p[0];
-    for (int i = 1; i < m->points.N; i++) {
-        s_point p = m->points.p[i];
-        if (p.x < lo.x) lo.x = p.x;  if (p.x > hi.x) hi.x = p.x;
-        if (p.y < lo.y) lo.y = p.y;  if (p.y > hi.y) hi.y = p.y;
-        if (p.z < lo.z) lo.z = p.z;  if (p.z > hi.z) hi.z = p.z;
+    pit_bbox(m, &g->lo, &g->hi);
+    double ext[3], emax = 0.0;
+    for (int a = 0; a < 3; a++) {
+        ext[a] = g->hi.coords[a] - g->lo.coords[a];
+        if (ext[a] > emax) emax = ext[a];
     }
-    double ex = hi.x - lo.x, ey = hi.y - lo.y, ez = hi.z - lo.z;
-    double emax = ex > ey ? (ex > ez ? ex : ez) : (ey > ez ? ey : ez);
-    if (!(emax > 0.0)) return 0;
+    if (!(emax > 0.0) || !isfinite(emax)) return 0;
 
-    g->cell   = emax / res;
-    /* one guaranteed-empty voxel ring on every side: origin one voxel below
-     * lo, and ceil(extent/cell)+2 voxels per axis */
-    g->origin = (s_point){ .x = lo.x - g->cell, .y = lo.y - g->cell,
-                           .z = lo.z - g->cell };
-    g->nx = (int)ceil(ex / g->cell) + 3;
-    g->ny = (int)ceil(ey / g->cell) + 3;
-    g->nz = (int)ceil(ez / g->cell) + 3;
+    /* two empty voxel layers on every side */
+    g->cell = emax / res;
+    int n[3];
+    double M = 0.0;
+    for (int a = 0; a < 3; a++) {
+        g->origin.coords[a] = g->lo.coords[a] - 2.0 * g->cell;
+        n[a] = (int)ceil(ext[a] / g->cell) + 4;
+        double far = g->origin.coords[a] + n[a] * g->cell;
+        M = fmax(M, fmax(fabs(g->origin.coords[a]), fabs(far)));
+    }
+    g->nx = n[0]; g->ny = n[1]; g->nz = n[2];
+    if ((double)n[0] * n[1] * n[2] > (double)INT32_MAX) { memset(g, 0, sizeof *g); return 0; }
+    size_t total = (size_t)n[0] * (size_t)n[1] * (size_t)n[2];
 
-    size_t total = (size_t)g->nx * (size_t)g->ny * (size_t)g->nz;
+    /* Margin of the box test: a query p whose rounded voxel index is v lies
+     * within h + ulp(M) + 1e-11 h of v's rounded centre, per coordinate; the
+     * box test's own rounding is bounded in ig_tri_box_overlap. So every face
+     * that touches such a p, or a point between two 6-adjacent voxels, is
+     * rasterized into v. */
+    double h = 0.5 * g->cell;
+    double delta = 1e-9 * h + 16.0 * (nextafter(M, INFINITY) - M);
+    double hh = h + delta;
+
     g->label = malloc(total);
-    if (!g->label) { memset(g, 0, sizeof *g); return 0; }
+    s_dynarray pairs = dynarray_initialize(2 * sizeof(int), 1024);
+    int *stack = NULL;
+    if (!g->label || !pairs.items) goto fail;
     memset(g->label, IG_UNKNOWN, total);
 
-    /* 1. conservative rasterization: mark voxels the surface might touch */
+    /* 1. conservative rasterization; pairs (voxel, face), faces ascending */
     for (int f = 0; f < m->Nf; f++) {
         s_point a = m->points.p[m->faces[3*f]];
         s_point b = m->points.p[m->faces[3*f+1]];
         s_point c = m->points.p[m->faces[3*f+2]];
-
-        double fx0 = fmin(a.x, fmin(b.x, c.x)), fx1 = fmax(a.x, fmax(b.x, c.x));
-        double fy0 = fmin(a.y, fmin(b.y, c.y)), fy1 = fmax(a.y, fmax(b.y, c.y));
-        double fz0 = fmin(a.z, fmin(b.z, c.z)), fz1 = fmax(a.z, fmax(b.z, c.z));
-        int i0 = (int)floor((fx0 - g->origin.x) / g->cell) - 1;
-        int i1 = (int)floor((fx1 - g->origin.x) / g->cell) + 1;
-        int j0 = (int)floor((fy0 - g->origin.y) / g->cell) - 1;
-        int j1 = (int)floor((fy1 - g->origin.y) / g->cell) + 1;
-        int k0 = (int)floor((fz0 - g->origin.z) / g->cell) - 1;
-        int k1 = (int)floor((fz1 - g->origin.z) / g->cell) + 1;
-        if (i0 < 0) i0 = 0;  if (i1 >= g->nx) i1 = g->nx - 1;
-        if (j0 < 0) j0 = 0;  if (j1 >= g->ny) j1 = g->ny - 1;
-        if (k0 < 0) k0 = 0;  if (k1 >= g->nz) k1 = g->nz - 1;
-
-        double hh = 0.5 * g->cell;
-        for (int k = k0; k <= k1; k++)
-        for (int j = j0; j <= j1; j++)
-        for (int i = i0; i <= i1; i++) {
-            size_t id = ig_idx(g, i, j, k);
-            if (g->label[id] == IG_SURF) continue;
-            s_point cc = { .x = g->origin.x + (i + 0.5) * g->cell,
-                           .y = g->origin.y + (j + 0.5) * g->cell,
-                           .z = g->origin.z + (k + 0.5) * g->cell };
-            if (ig_tri_box_overlap(cc, hh, a, b, c))
-                g->label[id] = IG_SURF;
+        int v0[3], v1[3];
+        for (int q = 0; q < 3; q++) {
+            double fmn = fmin(a.coords[q], fmin(b.coords[q], c.coords[q])) - delta;
+            double fmx = fmax(a.coords[q], fmax(b.coords[q], c.coords[q])) + delta;
+            v0[q] = (int)floor((fmn - g->origin.coords[q]) / g->cell) - 1;
+            v1[q] = (int)floor((fmx - g->origin.coords[q]) / g->cell) + 1;
+            if (v0[q] < 0) v0[q] = 0;
+            if (v1[q] > n[q] - 1) v1[q] = n[q] - 1;
+        }
+        int v[3];
+        for (v[2] = v0[2]; v[2] <= v1[2]; v[2]++)
+        for (v[1] = v0[1]; v[1] <= v1[1]; v[1]++)
+        for (v[0] = v0[0]; v[0] <= v1[0]; v[0]++) {
+            if (!ig_tri_box_overlap(ig_point(g, v, ig_target[0]), hh, a, b, c)) continue;
+            size_t id = ig_idx(g, v[0], v[1], v[2]);
+            g->label[id] = IG_SURF;
+            int pr[2] = { (int)id, f };
+            if (!dynarray_push(&pairs, pr)) goto fail;
         }
     }
 
-    /* 2. partition non-surface voxels into 6-connected components; label each
-     * by one exact winding query at its seed voxel center.  6-connectivity is
-     * essential: conservative rasterization guarantees no face-adjacent step
-     * crosses the surface, but a 26-connected step could leak diagonally
-     * between two edge-touching SURFACE voxels. */
-    int *stack = malloc(total * sizeof(int));
-    if (!stack) { free(g->label); memset(g, 0, sizeof *g); return 0; }
+    /* 2. rank of each SURFACE voxel, and its faces (CSR) */
+    size_t nw = total / 64 + 1;
+    g->surf_bits = calloc(nw, sizeof(uint64_t));
+    g->surf_rank = malloc(nw * sizeof(uint32_t));
+    if (!g->surf_bits || !g->surf_rank) goto fail;
+    for (size_t id = 0; id < total; id++)
+        if (g->label[id] == IG_SURF) g->surf_bits[id >> 6] |= UINT64_C(1) << (id & 63);
+    uint32_t acc = 0;
+    for (size_t w = 0; w < nw; w++) {
+        g->surf_rank[w] = acc;
+        acc += (uint32_t)__builtin_popcountll(g->surf_bits[w]);
+    }
+    g->N_surf = (int)acc;
+    g->face_start = calloc((size_t)g->N_surf + 1, sizeof(int));
+    g->face_id = malloc((pairs.N ? pairs.N : 1) * sizeof(int));
+    if (!g->face_start || !g->face_id) goto fail;
+    const int *pr = pairs.items;
+    for (size_t e = 0; e < pairs.N; e++) g->face_start[ig_surf_rank(g, (size_t)pr[2*e]) + 1]++;
+    for (int s = 0; s < g->N_surf; s++) g->face_start[s+1] += g->face_start[s];
+    int *cursor = malloc(((size_t)g->N_surf + 1) * sizeof(int));
+    if (!cursor) goto fail;
+    memcpy(cursor, g->face_start, ((size_t)g->N_surf + 1) * sizeof(int));
+    for (size_t e = 0; e < pairs.N; e++)
+        g->face_id[cursor[ig_surf_rank(g, (size_t)pr[2*e])]++] = pr[2*e+1];
+    free(cursor);
+    dynarray_free(&pairs);
 
+    /* 3. non-surface voxels in 6-connected components, each labeled by one
+     * exact test. No surface point lies in or between the voxels of a
+     * component (margin above), so the whole component has one side.
+     * 6-connectivity: a diagonal step could pass between two SURFACE voxels
+     * through an edge of the surface. */
+    stack = malloc(total * sizeof(int));
+    if (!stack) goto fail;
     for (size_t s = 0; s < total; s++) {
         if (g->label[s] != IG_UNKNOWN) continue;
-        int si = (int)(s % (size_t)g->nx);
-        int sj = (int)((s / (size_t)g->nx) % (size_t)g->ny);
-        int sk = (int)(s / ((size_t)g->nx * (size_t)g->ny));
-        s_point cc = { .x = g->origin.x + (si + 0.5) * g->cell,
-                       .y = g->origin.y + (sj + 0.5) * g->cell,
-                       .z = g->origin.z + (sk + 0.5) * g->cell };
-        uint8_t lab = point_in_trimesh_winding(m, cc) ? IG_IN : IG_OUT;
-
+        int sv[3] = { (int)(s % (size_t)n[0]), (int)((s / (size_t)n[0]) % (size_t)n[1]),
+                      (int)(s / ((size_t)n[0] * (size_t)n[1])) };
+        int lab = ig_component_label(g, m, sv);
+        if (lab < 0) {
+            fprintf(stderr, "trimesh_inside_grid_build: no target point of a voxel "
+                    "could be classified\n");
+            goto fail;
+        }
         long top = 0;
-        g->label[s] = lab;
+        g->label[s] = (uint8_t)lab;
         stack[top++] = (int)s;
         while (top > 0) {
             int cur = stack[--top];
-            int ci = cur % g->nx;
-            int cj = (cur / g->nx) % g->ny;
-            int ck = cur / (g->nx * g->ny);
+            int ci = cur % n[0], cj = (cur / n[0]) % n[1], ck = cur / (n[0] * n[1]);
             const int di[6] = { 1, -1, 0, 0, 0, 0 };
             const int dj[6] = { 0, 0, 1, -1, 0, 0 };
             const int dk[6] = { 0, 0, 0, 0, 1, -1 };
             for (int d = 0; d < 6; d++) {
                 int ni = ci + di[d], nj = cj + dj[d], nk = ck + dk[d];
-                if (ni < 0 || ni >= g->nx || nj < 0 || nj >= g->ny ||
-                    nk < 0 || nk >= g->nz) continue;
+                if (ni < 0 || ni >= n[0] || nj < 0 || nj >= n[1] || nk < 0 || nk >= n[2])
+                    continue;
                 size_t nid = ig_idx(g, ni, nj, nk);
                 if (g->label[nid] != IG_UNKNOWN) continue;
-                g->label[nid] = lab;
+                g->label[nid] = (uint8_t)lab;
                 stack[top++] = (int)nid;
             }
         }
     }
     free(stack);
     return 1;
+
+fail:
+    free(stack);
+    dynarray_free(&pairs);
+    trimesh_inside_grid_free(g);
+    return 0;
 }
 
-int point_in_trimesh_grid(const s_trimesh_inside_grid *g, const s_trimesh *m,
-                          s_point p)
+/* Side of p, p in SURFACE voxel v and on none of its faces: walk from v along
+ * one axis to the first non-SURFACE voxel w; the segment from p to a target
+ * point of w stays in the box made by the walked voxels, so only their faces
+ * can cross it. Side = label(w) XOR parity. -1 if every target is degenerate
+ * or no walk ends inside the grid. */
+static int ig_local_side(const s_trimesh_inside_grid *g, const s_trimesh *m,
+                         s_point p, const int v[3])
 {
-    int i = (int)floor((p.x - g->origin.x) / g->cell);
-    int j = (int)floor((p.y - g->origin.y) / g->cell);
-    int k = (int)floor((p.z - g->origin.z) / g->cell);
-    if (i < 0 || i >= g->nx || j < 0 || j >= g->ny || k < 0 || k >= g->nz)
-        return 0;   /* the padded grid covers the mesh bbox: beyond it = outside */
-    uint8_t l = g->label[ig_idx(g, i, j, k)];
-    if (l != IG_SURF) return l;
-    return point_in_trimesh_winding(m, p);
+    const int n[3] = { g->nx, g->ny, g->nz };
+    int buf_local[512];
+    for (int dir = 0; dir < 6; dir++) {
+        int ax = dir / 2, step = (dir & 1) ? -1 : 1;
+        int w[3] = { v[0], v[1], v[2] };
+        size_t nf = 0;
+        bool ok = false;
+        for (;;) {
+            size_t id = ig_idx(g, w[0], w[1], w[2]);
+            if (g->label[id] != IG_SURF) { ok = true; break; }
+            int s = ig_surf_rank(g, id);
+            nf += (size_t)(g->face_start[s+1] - g->face_start[s]);
+            w[ax] += step;
+            if (w[ax] < 0 || w[ax] >= n[ax]) break;
+        }
+        if (!ok) continue;
+
+        int *buf = nf <= 512 ? buf_local : malloc(nf * sizeof(int));
+        if (!buf) return -1;
+        size_t k = 0;
+        for (int u[3] = { v[0], v[1], v[2] }; u[ax] != w[ax]; u[ax] += step) {
+            int s = ig_surf_rank(g, ig_idx(g, u[0], u[1], u[2]));
+            for (int e = g->face_start[s]; e < g->face_start[s+1]; e++) buf[k++] = g->face_id[e];
+        }
+        qsort(buf, k, sizeof(int), ig_cmp_int);
+        size_t nu = 0;
+        for (size_t e = 0; e < k; e++) if (nu == 0 || buf[e] != buf[nu-1]) buf[nu++] = buf[e];
+
+        int side = -1;
+        for (int t = 0; t < IG_NTARGET && side < 0; t++) {
+            s_point q = ig_point(g, w, ig_target[t]);
+            int cnt = 0;
+            bool deg = false;
+            for (size_t e = 0; e < nu && !deg; e++) {
+                const int *F = &m->faces[3*buf[e]];
+                s_point a = m->points.p[F[0]], b = m->points.p[F[1]], c = m->points.p[F[2]];
+                int r = pit_cross(a, b, c, p, q, pit_o3(a, b, c, p));
+                if (r < 0) deg = true;
+                else cnt += r;
+            }
+            if (!deg) side = (g->label[ig_idx(g, w[0], w[1], w[2])] == IG_IN) ^ (cnt & 1);
+        }
+        if (buf != buf_local) free(buf);
+        if (side >= 0) return side;
+    }
+    return -1;
+}
+
+e_geom_test point_in_trimesh_grid(const s_trimesh_inside_grid *g, const s_trimesh *m,
+                                  s_point p)
+{
+    if (pit_outside_box(p, g->lo, g->hi)) return TEST_OUT;
+    const int n[3] = { g->nx, g->ny, g->nz };
+    int v[3];
+    for (int a = 0; a < 3; a++) {
+        double x = floor((p.coords[a] - g->origin.coords[a]) / g->cell);
+        v[a] = x < 0.0 ? 0 : x > n[a] - 1 ? n[a] - 1 : (int)x;
+    }
+    size_t id = ig_idx(g, v[0], v[1], v[2]);
+    if (g->label[id] == IG_IN)  return TEST_IN;
+    if (g->label[id] == IG_OUT) return TEST_OUT;
+
+    /* every face through p is in this voxel's list (margin of the build) */
+    int s = ig_surf_rank(g, id);
+    for (int e = g->face_start[s]; e < g->face_start[s+1]; e++) {
+        const int *F = &m->faces[3*g->face_id[e]];
+        s_point a = m->points.p[F[0]], b = m->points.p[F[1]], c = m->points.p[F[2]];
+        if (pit_o3(a, b, c, p) == 0 && pit_in_triangle(a, b, c, p)) return TEST_BOUNDARY;
+    }
+    int side = ig_local_side(g, m, p, v);
+    if (side == 1) return TEST_IN;
+    if (side == 0) return TEST_OUT;
+    return point_in_trimesh(m, p);
 }
 
 void trimesh_inside_grid_free(s_trimesh_inside_grid *g)
 {
     free(g->label);
+    free(g->surf_bits);
+    free(g->surf_rank);
+    free(g->face_start);
+    free(g->face_id);
     memset(g, 0, sizeof *g);
 }

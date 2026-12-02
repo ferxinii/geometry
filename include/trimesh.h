@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "points.h"
+#include "gtests.h"
 
 /*
  * Closed, oriented triangle surface mesh.
@@ -61,62 +62,52 @@ s_trimesh trimesh_from_arrays(const s_point *points, int N_points,
 s_trimesh trimesh_from_obj(const char *fname);
 
 /*
- * Returns 1 if p is strictly inside the closed trimesh, 0 if outside,
- * -1 on error. Uses ray casting in the +x direction. On degenerate
- * intersection retries with a perturbed direction up to max_retries times.
+ * Exact side of p: TEST_IN, TEST_OUT, or TEST_BOUNDARY (p on a face). Parity
+ * of the crossings of a segment from p to a point outside the bbox, exact
+ * predicates; a segment through an edge or a vertex is replaced by the next
+ * of a fixed list of directions. TEST_ERROR (stderr) if the list runs out.
+ * O(Nf). Precondition: closed surface (the constructors' invariant).
  */
-int point_in_trimesh(const s_trimesh *m, s_point p, int max_retries);
-
-/*
- * Generalized winding number of p wrt the mesh: the total signed solid angle
- * subtended by the faces, / 4pi (van Oosterom-Strackee per triangle).  For a
- * CLOSED, consistently OUTWARD-oriented mesh (the constructors' invariant)
- * this is ~1 inside and ~0 outside, fractional only for points within
- * numerical noise of the surface (or inside cavities thinner than that
- * noise).  Pure per-query summation, O(Nf): no rays, no retries, no special
- * positions, no construction step that can fail -- robust for arbitrarily
- * degenerate valid meshes.
- */
-double trimesh_winding_number(const s_trimesh *m, s_point p);
-
-/* Inside test via winding number (> 0.5).  Prefer this over the ray-casting
- * point_in_trimesh when the mesh may contain degenerate geometry. */
-int point_in_trimesh_winding(const s_trimesh *m, s_point p);
+e_geom_test point_in_trimesh(const s_trimesh *m, s_point p);
 
 /* ---- inside-classification grid -----------------------------------------
  *
- * O(1) cache over point_in_trimesh_winding for MANY queries against the SAME
- * mesh.  The inside/outside answer is piecewise constant on the complement of
- * a closed surface, so it is precomputed on a uniform voxel grid:
- *   - every voxel the surface might touch (conservative triangle-box test) is
- *     marked SURFACE; queries there fall back to the exact winding sum;
- *   - the remaining voxels are partitioned into 6-connected components, and
- *     each component is labeled by ONE exact winding query at a
- *     representative voxel center (correct even for nested shells/voids).
- * A query is then: locate voxel, return its label, or fall back if SURFACE.
- * Never wrong, only sometimes slow: every ambiguous voxel defers to the exact
- * oracle, so agreement with point_in_trimesh_winding is exact by
- * construction.  Meshes with features thinner than a voxel (sub-ulp slits)
- * simply see more fallbacks. */
+ * Exact point_in_trimesh for MANY queries against the SAME mesh, O(1) away
+ * from the surface. On a uniform voxel grid:
+ *   - every voxel the surface might touch (triangle-box test with a margin
+ *     that covers the rounding of the test and of the query's voxel index)
+ *     is SURFACE and keeps the list of those faces;
+ *   - the other voxels form 6-connected components, each labeled by one
+ *     point_in_trimesh at a voxel of it.
+ * A query in a labeled voxel returns its label. In a SURFACE voxel it tests
+ * the voxel's faces for TEST_BOUNDARY, else counts the crossings of a short
+ * segment to the nearest labeled voxel along an axis, against the faces of
+ * the voxels in between; only when every such segment is degenerate does it
+ * call point_in_trimesh. */
 typedef struct trimesh_inside_grid {
-    s_point  origin;   /* min corner of the padded grid */
-    double   cell;     /* cubic voxel edge length */
-    int      nx, ny, nz;
-    uint8_t *label;    /* nx*ny*nz, x-fastest: 0 OUTSIDE, 1 INSIDE, 2 SURFACE */
+    s_point   origin;      /* min corner of the padded grid */
+    double    cell;        /* cubic voxel edge length */
+    int       nx, ny, nz;
+    s_point   lo, hi;      /* bbox of the mesh */
+    uint8_t  *label;       /* nx*ny*nz, x-fastest: 0 OUTSIDE, 1 INSIDE, 2 SURFACE */
+    uint64_t *surf_bits;   /* SURFACE voxels as bits ... */
+    uint32_t *surf_rank;   /* ... and the number of them before each 64-bit word */
+    int       N_surf;
+    int      *face_start;  /* N_surf + 1: faces of the r-th SURFACE voxel are */
+    int      *face_id;     /* face_id[face_start[r] .. face_start[r+1]-1] */
 } s_trimesh_inside_grid;
 
 /* Build the grid at resolution res voxels along the longest bbox axis
- * (res <= 0 -> 128).  Returns 1 on success, 0 on error (degenerate bbox or
- * allocation failure); on error *g is zeroed and safe to _free. */
+ * (res <= 0 -> 128, at most 10000). Returns 1 on success, 0 on error
+ * (degenerate bbox, allocation failure, a component that cannot be labeled);
+ * on error *g is zeroed and safe to _free. */
 int  trimesh_inside_grid_build(const s_trimesh *m, int res,
                                s_trimesh_inside_grid *g);
 
-/* Inside test for p: one array lookup, falling back to the exact winding sum
- * for queries in surface-adjacent voxels.  Exactly equal to
- * point_in_trimesh_winding(m, p) for every p.  m must be the mesh the grid
+/* Equal to point_in_trimesh(m, p) for every p. m must be the mesh the grid
  * was built from. */
-int  point_in_trimesh_grid(const s_trimesh_inside_grid *g, const s_trimesh *m,
-                           s_point p);
+e_geom_test point_in_trimesh_grid(const s_trimesh_inside_grid *g, const s_trimesh *m,
+                                  s_point p);
 
 void trimesh_inside_grid_free(s_trimesh_inside_grid *g);
 
