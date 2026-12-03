@@ -702,11 +702,7 @@ int quickhull_3d(const s_points *in_vertices,
         if (N_vf == 0) { continue; }
         buff_isused[current_id] = true;
 
-        /* 3. Collect pending nodes from visible faces' conflict lists */
-        int cl_pending = collect_pending_nodes(&cl_arena, Nfaces, faces_isvisible.items,
-                                               buff_isused, cl_head, &cl_freelist);
-
-        /* 4. Extract horizon */
+        /* 3. Extract horizon (may mark sandwiched faces visible) */
         int Nhorizon;
         {
             int f_start = -1;
@@ -723,6 +719,9 @@ int quickhull_3d(const s_points *in_vertices,
         }
         sort_horizon_loop(horizon.items, AUX_horizon_nbr.items, Nhorizon);
 
+        /* 4. Collect pending nodes from visible faces' conflict lists (sandwiched ones too) */
+        int cl_pending = collect_pending_nodes(&cl_arena, Nfaces, faces_isvisible.items,
+                                               buff_isused, cl_head, &cl_freelist);
 
         /* 5. Delete visible faces and compact cl_head / horizon_nbr */
         if (!dynarray_ensure_capacity(&pmap, Nfaces)) ALLOC_FAIL("malloc failed.");
