@@ -1,6 +1,10 @@
 #include "indirect_predicates.h"
 #include "dynarray.h"
 #include "points.h"
+#include <cmath>
+extern "C" {
+#include "predicates_shewchuk.h"
+}
 
 /* point_entry maps a registry-visible point id to where its backing object
  * actually lives.
@@ -81,6 +85,44 @@ template <class N> static N normals_det(const vec3<N> P[7])
     }
     return det3(e[0], e[1], e[3]) * det3(e[2], e[4], e[5])
          - det3(e[0], e[1], e[2]) * det3(e[3], e[4], e[5]);
+}
+
+/* inSphere of five points. For explicit points whose coordinates are all 0 or
+ * of magnitude in [2^-128, 2^150], every value Shewchuk's adaptive insphere
+ * computes is a multiple of 2^-1052 below 2^795: nothing underflows or
+ * overflows, so its sign is exact, and it is faster than Attene's interval and
+ * exact stages. Its sign convention is the opposite of Attene's. */
+static bool shewchuk_in_range(double x)
+{
+    double a = std::fabs(x);
+    return x == 0 || (a >= 0x1p-128 && a <= 0x1p150);
+}
+
+static int insphere5(genericPoint &a, genericPoint &b, genericPoint &c, genericPoint &d, genericPoint &e)
+{
+    genericPoint *g[5] = {&a, &b, &c, &d, &e};
+    for (int i = 0; i < 5; i++)
+        if (!g[i]->isExplicit3D()) return genericPoint::inSphere(a, b, c, d, e);
+
+    double p[5][3];
+    for (int i = 0; i < 5; i++) {
+        const explicitPoint3D &x = g[i]->toExplicit3D();
+        p[i][0] = x.X(); p[i][1] = x.Y(); p[i][2] = x.Z();
+    }
+#define P15 p[0][0], p[0][1], p[0][2], p[1][0], p[1][1], p[1][2], p[2][0], p[2][1], p[2][2], \
+            p[3][0], p[3][1], p[3][2], p[4][0], p[4][1], p[4][2]
+    int r = inSphere_filtered(P15);
+    if (r != Filtered_Sign::UNCERTAIN) return r;
+
+    bool in_range = true;
+    for (int i = 0; i < 5; i++)
+        for (int k = 0; k < 3; k++) in_range = in_range && shewchuk_in_range(p[i][k]);
+    if (in_range) {
+        double v = shewchuk_insphere(p[0], p[1], p[2], p[3], p[4]);
+        return (v < 0) - (v > 0);
+    }
+    return inSphere(P15);
+#undef P15
 }
 
 extern "C" {
@@ -217,13 +259,12 @@ int itest_orient3d_dd(implicit_predicate_registry *reg, int a, int b, int c, int
 
 int itest_insphere(implicit_predicate_registry *reg, int a, int b, int c, int d, int e)
 {
-    return genericPoint::inSphere(resolve(reg, a), resolve(reg, b), resolve(reg, c), resolve(reg, d), resolve(reg, e));
+    return insphere5(resolve(reg, a), resolve(reg, b), resolve(reg, c), resolve(reg, d), resolve(reg, e));
 }
 
 int itest_perturbed_insphere(implicit_predicate_registry *reg, int i1, int i2, int i3, int i4, int i5)
 {
-    int r = genericPoint::inSphere(resolve(reg, i1), resolve(reg, i2), resolve(reg, i3),
-                                    resolve(reg, i4), resolve(reg, i5));
+    int r = insphere5(resolve(reg, i1), resolve(reg, i2), resolve(reg, i3), resolve(reg, i4), resolve(reg, i5));
     if (r != 0) return r;
 
     /* SoS: sort [i1..i5] ascending by insertion sort; track swap parity n. */

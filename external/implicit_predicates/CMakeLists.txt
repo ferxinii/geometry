@@ -18,3 +18,5 @@ target_compile_options(implicit_predicates PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:/fp:strict>
 )
 
+# Shewchuk's insphere for five explicit points (WRAPPER.cpp)
+target_link_libraries(implicit_predicates PRIVATE predicates_shewchuck)
